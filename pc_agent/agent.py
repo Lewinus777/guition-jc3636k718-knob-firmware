@@ -33,6 +33,7 @@ WM_HOTKEY = 0x0312
 WM_TIMER = 0x0113
 WM_APP_DIAL, WM_APP_KNOB = 0x8002, 0x8003  # = dial.py (not imported without the dial: it needs hidapi)
 HK_MAIN = 1
+HK_PIN = 7  # hong-custom: pin the knob's scroll target (remote_scroll.py)
 T_CFG, T_BAT = 5, 8  # window timer ids: see menu.py
 CFG_POLL_MS = 1000  # config.json changed (editor saved) -> reload when the menu is free
 BAT_POLL_MS = 60_000  # knob battery % from Windows (battery.py); the firmware only sends it when it changes
@@ -83,9 +84,17 @@ class Agent:
         self.cfg_mtime = _mtime()
         self.ov = overlay.Overlay(self._on_message)
         self.menu = menu.Menu(self.ov, st, self._on_set)
+        import remote_scroll
+        try:
+            notches = float(st.cfg.get("scroll_pin_notches", 1))
+        except (TypeError, ValueError):
+            notches = 1.0
+        self.rscroll = remote_scroll.RemoteScroll(max(0.25, min(10.0, notches)))
         if dial:
             import dial as dial_mod  # needs hidapi: only when the dial is used
             self.dial = dial_mod.Dial(self.menu, self.ov.hwnd)
+            self.dial.rscroll = self.rscroll
+        self._register_pin()
 
         if not self._register_main():
             raise SystemExit(f"hotkey {self.hotkey} is taken by another program "
@@ -152,6 +161,20 @@ class Agent:
         self.hotkey, self.hk_mods, self.hk_vk = st.hotkey, st.hk_mods, st.hk_vk
         self.rules = autoswitch.Rules(st.cfg["sets"], st.cfg.get("ignore_apps", []))
         self.auto_key = None  # (exe, set index) last decided from the foreground window
+
+    def _register_pin(self):
+        key = self.cfg.get("scroll_pin_hotkey", "ctrl+alt+s")
+        if not key:
+            return
+        try:
+            mods, vk = actions.hotkey_spec(key)
+        except ValueError as e:
+            print(f"[pin] scroll_pin_hotkey: {e}")
+            return
+        if not user32.RegisterHotKey(self.ov.hwnd, HK_PIN, mods | MOD_NOREPEAT, vk):
+            print(f"[pin] hotkey {key} is taken by another program")
+        else:
+            print(f"[pin] scroll target hotkey: {key}")
 
     def _register_main(self):
         return user32.RegisterHotKey(self.ov.hwnd, HK_MAIN, self.hk_mods | MOD_NOREPEAT, self.hk_vk)
@@ -220,6 +243,9 @@ class Agent:
                 self.menu.on_hotkey()
             elif wp == menu.HK_ESC:
                 self.menu.close_menu("cancel")
+            elif wp == HK_PIN:
+                on = self.rscroll.toggle()
+                self.tray.notify(i18n.t("pin.on_title" if on else "pin.off_title"), i18n.t("pin.on_text" if on else "pin.off_text"))
             return 0
         if msg == WM_TIMER and wp == T_CFG:
             self._check_reload()
@@ -251,6 +277,7 @@ class Agent:
             user32.KillTimer(self.ov.hwnd, T_CFG)
             user32.KillTimer(self.ov.hwnd, T_BAT)
             user32.UnregisterHotKey(self.ov.hwnd, HK_MAIN)
+            user32.UnregisterHotKey(self.ov.hwnd, HK_PIN)
             self.ov.destroy()
 
 

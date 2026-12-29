@@ -176,6 +176,10 @@
     "knob.glow_upgrade": "Glow settings need knob firmware 1.4.2-h5 or later (idle cat glow: h6).",
     "knob.glow_face": "Glow around the idle cat",
     "knob.anim_flip": "3D flip (horizontal axis)",
-    "knob.anim_slide": "Vertical slide"
+    "knob.anim_slide": "Vertical slide",
+    "pin.on_title": "Knob scroll pinned",
+    "pin.on_text": "Knob scrolling now goes to the pinned spot (the mouse stays). Same hotkey to unpin.",
+    "pin.off_title": "Knob scroll unpinned",
+    "pin.off_text": "Knob scrolling goes to the window under the mouse again."
   }
 }

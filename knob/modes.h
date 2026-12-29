@@ -143,6 +143,9 @@ static const int N_MODES = sizeof(MODES) / sizeof(MODES[0]);
 #define SET_OUT_ALIVE       1
 // hong-custom: alive report byte 2 = BROWSER_TAG, byte 3 = 1 while the browser in front is on a listed site
 #define BROWSER_TAG         0x42
+#define PIN_TAG             0x54        // hong-custom h9: alive byte 4 = 'T', byte 5 = 1 -> the agent pinned a scroll target
+#define AGENT_EV_SCROLL_V   10          // hong-custom h9: pinned scroll, delta = signed wheel notches (vertical)
+#define AGENT_EV_SCROLL_H   11          //                                                          (horizontal)
 #define SET_OUT_MENU        7           // hong-custom: agent menu pieces / state (knob_menu.h)
 #define AGENT_EV_MENU_REQ   9           // hong-custom: knob asks the agent for the current menu set
 #define BROWSER_MATCH_MS    3000        // flag older than this = no match (agent sends it every second)

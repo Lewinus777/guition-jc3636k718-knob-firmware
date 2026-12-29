@@ -33,8 +33,12 @@ ALIVE_REPORT = [hid_log.REPORT_ID, 1] + [0] * 62
 BROWSER_TAG = 0x42
 
 
-def alive_report(browser):
-    return [hid_log.REPORT_ID, 1, BROWSER_TAG, 1 if browser else 0] + [0] * 60
+PIN_TAG = 0x54  # hong-custom h9: byte 4 = 'T', byte 5 = 1 -> knob Scroll sends EV_SCROLL_* to this agent
+EV_SCROLL_V, EV_SCROLL_H = 10, 11
+
+
+def alive_report(browser, pinned=False):
+    return [hid_log.REPORT_ID, 1, BROWSER_TAG, 1 if browser else 0, PIN_TAG, 1 if pinned else 0] + [0] * 58
 ALIVE_EVERY_S = 1.0
 
 user32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
@@ -51,6 +55,7 @@ class Dial:
         self._t_prev = None
         self.browser_scroll = browser_scroll.Monitor(paths.data(browser_scroll.CONFIG))
         self.mirror = knob_menu.Mirror()
+        self.rscroll = None  # set by the app (remote_scroll.RemoteScroll)
 
     def start(self):
         self.browser_scroll.start()
@@ -73,16 +78,19 @@ class Dial:
             last_seq = None
             last_beat = 0.0
             last_browser = None
+            last_pinned = None
             self.mirror.reset()
             try:
                 while True:
                     now = time.monotonic()
                     browser = self.browser_scroll.active()
                     beat = now - last_beat >= ALIVE_EVERY_S
-                    if beat or browser != last_browser:  # 'agent alive' (fw 29v) + browser flag
+                    pinned = bool(self.rscroll and self.rscroll.pinned)
+                    if beat or browser != last_browser or pinned != last_pinned:  # 'agent alive' (fw 29v) + flags
                         last_beat = now
                         last_browser = browser
-                        h.write(alive_report(browser))
+                        last_pinned = pinned
+                        h.write(alive_report(browser, pinned))
                     # menu on the knob screen: set pieces when the set changes, a small state report per change.
                     # Paced (6 reports, then 12 ms) so the knob's receive queue never overflows.
                     for i, r in enumerate(self.mirror.pending(self.menu, heartbeat=beat)):
@@ -104,6 +112,10 @@ class Dial:
                     last_seq = seq
                     if kind == knob_menu.EV_MENU_REQ:  # the knob wants the current set (and can show the menu)
                         self.mirror.request()
+                        continue
+                    if kind in (EV_SCROLL_V, EV_SCROLL_H):  # pinned scroll: right here, no window thread round trip
+                        if self.rscroll:
+                            self.rscroll.scroll(delta, kind == EV_SCROLL_H)
                         continue
                     self.events.put((kind, delta, time.perf_counter()))
                     user32.PostMessageW(self.hwnd, WM_APP_DIAL, 0, 0)

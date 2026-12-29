@@ -49,7 +49,7 @@
  * Build: see README (Arduino IDE or arduino-cli, ESP32 core 3.3.x, LVGL 9.2.2 with lvgl_config/lv_conf.h)
  */
 
-#define FW_VERSION "1.4.2-h8"
+#define FW_VERSION "1.4.2-h9"
 #define KNOB_WIFI 0             // 1 = Wi-Fi (needs secrets.h): HTTP mode if HTTP_URL is set, now-playing source if NP_BASE_URL is set
 #define KNOB_NOW_PLAYING 0      // 1 = now-playing screen (album cover + title, Korean font). Source: KNOB_WIFI 1 + NP_BASE_URL
 
@@ -354,6 +354,10 @@ static int browser_prev_mode = -1;          // mode before the automatic switch 
 static bool browser_prev_media = false;
 static bool browser_override = false;       // Scroll was chosen by the browser rule
 static bool browser_manual = false;         // the user picked a mode while on the site -> leave it alone until they leave
+// hong-custom h9: the agent pinned a scroll target -> Scroll sends notches to the agent instead of wheel input
+static bool rs_pin = false;
+static uint32_t rs_pin_t = 0;
+static bool rs_pinned() { return rs_pin && rs_pin_t && millis() - rs_pin_t < 3000; }
 static volatile bool face_wake_req = false;
 static uint32_t last_knob_t = 0;               // last detent (TAP_AFTER_KNOB_MS)
 
@@ -860,6 +864,7 @@ static const uint8_t BT_ZERO63[AGENT_REPORT_SIZE] = {};
 static volatile uint32_t bt_agent_out_n = 0;
 static void km_ble_push(const uint8_t *r, uint16_t len);   // hong-custom (knob_menu.h)
 static void km_init();
+static volatile bool bt_pin_flag = false;                   // hong-custom h9
 static volatile bool bt_browser_flag = false;               // hong-custom: browser match over BLE
 static volatile uint32_t bt_browser_n = 0;
 // 1.3.0 settings Out (b0 2/3) over BLE: host copies the report here, loop takes it (a count, not a time stamp)
@@ -910,9 +915,10 @@ static int bt_gatt_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_c
       uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
       uint8_t b0 = 0;
       if (len >= 1) os_mbuf_copydata(ctxt->om, 0, 1, &b0);
-      if (b0 == SET_OUT_ALIVE && len >= 4) {                 // hong-custom: browser match flag in the alive report
-        uint8_t ab[4] = {};
-        os_mbuf_copydata(ctxt->om, 0, 4, ab);
+      if (b0 == SET_OUT_ALIVE && len >= 4) {                 // hong-custom: browser match / scroll pin flags in the alive report
+        uint8_t ab[6] = {};
+        os_mbuf_copydata(ctxt->om, 0, len < 6 ? len : 6, ab);
+        if (ab[4] == PIN_TAG) bt_pin_flag = ab[5] == 1;
         if (ab[2] == BROWSER_TAG) { bt_browser_flag = ab[3] == 1; bt_browser_n = bt_browser_n + 1; }
       }
       if (b0 == SET_OUT_MENU) {                               // hong-custom: menu piece -> loop
@@ -1553,6 +1559,18 @@ static float accel_factor(int n) {
 static bool scroll_send(int steps) {
   bool usb = usb_live();
   if (!usb && !bt_ready) return false;
+  if (rs_pinned() && agent_alive()) {                  // hong-custom h9: pinned target - the agent scrolls there
+    static float rfrac = 0;
+    if (scroll_h ? rev_h : rev_v) steps = -steps;
+    int rdir = steps > 0 ? 1 : -1, rn = steps * rdir;
+    float af = accel_factor(rn);
+    if (!scroll_accel) af = 1.0f;
+    float units = rn * af * SCROLL_FINE * (scroll_h ? SCROLL_H_PER_STEP : SCROLL_V_PER_STEP) + rfrac;
+    int u = (int)units;
+    rfrac = units - u;
+    if (u > 100) u = 100;
+    return u == 0 || agent_send(scroll_h ? AGENT_EV_SCROLL_H : AGENT_EV_SCROLL_V, (int8_t)(u * rdir));
+  }
   static float frac = 0;
   static int last_dir = 0;
   if (scroll_h ? rev_h : rev_v) steps = -steps;        // 1.3.0 user direction (the ring flash keeps the hand's side)
@@ -1784,7 +1802,7 @@ static void apply_mode() {
     const char *via = usb_ok_now ? "" : bt_ready ? "  BT" : bt_slot_ok[bt_sel] ? " (BT ...)" : " (USB off)";
     if (pc)         lv_label_set_text_fmt(target, "%s%s", MODES[cur_mode].name, via);
     else if (media) lv_label_set_text_fmt(target, "Media%s", via);
-    else            lv_label_set_text_fmt(target, "%s %s%s", MODES[cur_mode].name, axis, via);
+    else            lv_label_set_text_fmt(target, "%s %s%s%s", MODES[cur_mode].name, axis, rs_pinned() ? " " LV_SYMBOL_EYE_OPEN : "", via);
   }
   lv_obj_set_style_text_color(target, live ? lv_color_white() : lv_color_hex(0x5a5a5a), 0);
 
@@ -3562,6 +3580,7 @@ void loop() {
       got_any = true;
       bool in_step = r[0] == SET_OUT_ALIVE;
       if (in_step && r[2] == BROWSER_TAG) { browser_match = r[3] == 1; browser_match_t = millis(); }
+      if (in_step && r[4] == PIN_TAG) { rs_pin = r[5] == 1; rs_pin_t = millis(); }
       if (r[0] == SET_OUT_MENU) { km_rx(r); in_step = true; }
       if (r[0] == SET_OUT_READ || r[0] == SET_OUT_WRITE) in_step = settings_handle(r, false);
       if (!in_step) {
@@ -3576,7 +3595,11 @@ void loop() {
     if (bo != bt_out_seen) { bt_out_seen = bo; agent_seen_t = millis(); }
     static uint32_t bt_browser_seen = 0;
     uint32_t bb = bt_browser_n;
-    if (bb != bt_browser_seen) { bt_browser_seen = bb; browser_match = bt_browser_flag; browser_match_t = millis(); }
+    if (bb != bt_browser_seen) { bt_browser_seen = bb; browser_match = bt_browser_flag; browser_match_t = millis();
+                                 rs_pin = bt_pin_flag; rs_pin_t = millis(); }
+    static bool rs_was = false;                  // hong-custom h9: Scroll label shows the pin
+    if (rs_pinned() != rs_was) { rs_was = rs_pinned(); if (cur_kind() == MODE_SCROLL) apply_mode();
+                                 DLog.printf("[pin] scroll target %s\n", rs_was ? "pinned" : "off"); }
     static uint32_t bt_set_seen = 0;            // 1.3.0 settings over BLE (copied by the host task)
     uint32_t bs = bt_set_n;
     if (bs != bt_set_seen) {

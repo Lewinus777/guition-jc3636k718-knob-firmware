@@ -176,6 +176,10 @@
     "knob.glow_upgrade": "글로우 설정은 노브 펌웨어 1.4.2-h5 이상에서 됩니다 (고양이 글로우는 h6).",
     "knob.glow_face": "화면보호기(고양이) 테두리 글로우",
     "knob.anim_flip": "가로축 3D 플립",
-    "knob.anim_slide": "세로 슬라이드"
+    "knob.anim_slide": "세로 슬라이드",
+    "pin.on_title": "노브 스크롤 대상 고정",
+    "pin.on_text": "이제 노브 스크롤은 지정한 위치의 창으로 갑니다 (마우스는 그대로). 같은 단축키로 해제.",
+    "pin.off_title": "노브 스크롤 대상 해제",
+    "pin.off_text": "노브 스크롤이 다시 마우스 포인터 아래 창으로 갑니다."
   }
 }
