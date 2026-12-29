@@ -18,6 +18,8 @@ from ctypes import wintypes as W
 
 import hid_log
 import menu
+import browser_scroll  # hong-custom
+import paths
 from overlay import user32
 
 WM_APP_DIAL = 0x8002  # events queued -> handle them on the window thread
@@ -26,6 +28,12 @@ EV_TURN, EV_TAP, EV_SWIPE, EV_SWIPE_V = 1, 2, 3, 4  # SWIPE (fw 29w): delta +1 =
 # SWIPE_V (fw 1.2.9): delta +1 = finger up = close all, -1 = finger down = one step back
 # output report: Report ID + 63 bytes. The dial does not read the content -- arrival alone means 'agent alive'
 ALIVE_REPORT = [hid_log.REPORT_ID, 1] + [0] * 62
+# hong-custom: byte 2 = 'B', byte 3 = 1 -> the browser in front is on a listed site (knob fw 1.4.2-h1+; older fw ignores it)
+BROWSER_TAG = 0x42
+
+
+def alive_report(browser):
+    return [hid_log.REPORT_ID, 1, BROWSER_TAG, 1 if browser else 0] + [0] * 60
 ALIVE_EVERY_S = 1.0
 
 user32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
@@ -40,8 +48,10 @@ class Dial:
         self.connected = False
         self.events = queue.Queue()
         self._t_prev = None
+        self.browser_scroll = browser_scroll.Monitor(paths.data(browser_scroll.CONFIG))
 
     def start(self):
+        self.browser_scroll.start()
         threading.Thread(target=self._hid_thread, daemon=True).start()
 
     # ---- reader thread: only queues + wakes the window thread ----
@@ -60,12 +70,15 @@ class Dial:
             self._set_connected(True)
             last_seq = None
             last_beat = 0.0
+            last_browser = None
             try:
                 while True:
                     now = time.monotonic()
-                    if now - last_beat >= ALIVE_EVERY_S:  # 'agent alive' -> dial name line white (fw 29v)
+                    browser = self.browser_scroll.active()
+                    if now - last_beat >= ALIVE_EVERY_S or browser != last_browser:  # 'agent alive' (fw 29v) + browser flag
                         last_beat = now
-                        h.write(ALIVE_REPORT)
+                        last_browser = browser
+                        h.write(alive_report(browser))
                     data = h.read(64, 250)
                     if not data:
                         continue

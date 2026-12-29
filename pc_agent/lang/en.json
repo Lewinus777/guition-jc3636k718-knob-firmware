@@ -152,6 +152,15 @@
     "knob.apply": "Apply to knob",
     "knob.not_applied": "Not applied yet",
     "knob.applied": "Applied - the knob keeps it, also after a restart",
-    "knob.rejected": "The knob refused it ({why}) - nothing changed"
+    "knob.rejected": "The knob refused it ({why}) - nothing changed",
+    "browser_scroll.open": "Auto scroll",
+    "browser_scroll.title": "Browser auto scroll",
+    "browser_scroll.enabled": "Switch to Scroll automatically",
+    "browser_scroll.domains": "Domains (one per line)",
+    "browser_scroll.hint": "When the Chromium browser in front (Whale, Chrome, Edge...) is on a listed domain, the knob switches to Scroll; subdomains count too. Leaving goes back to the previous mode. USB and Bluetooth.",
+    "browser_scroll.placeholder": "example.com\n*.example.org",
+    "browser_scroll.privacy": "Kept on this PC only. Only a match yes/no goes to the knob, never the address. Needs knob firmware 1.4.2-h1 or later.",
+    "browser_scroll.saved": "Saved. Takes effect right away.",
+    "browser_scroll.failed": "Could not read or save the domain list. Check the input."
   }
 }

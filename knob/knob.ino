@@ -49,7 +49,7 @@
  * Build: see README (Arduino IDE or arduino-cli, ESP32 core 3.3.x, LVGL 9.2.2 with lvgl_config/lv_conf.h)
  */
 
-#define FW_VERSION "1.4.2"
+#define FW_VERSION "1.4.2-h1"
 #define KNOB_WIFI 0             // 1 = Wi-Fi (needs secrets.h): HTTP mode if HTTP_URL is set, now-playing source if NP_BASE_URL is set
 #define KNOB_NOW_PLAYING 0      // 1 = now-playing screen (album cover + title, Korean font). Source: KNOB_WIFI 1 + NP_BASE_URL
 
@@ -346,6 +346,14 @@ static uint32_t timer_end = 0, timer_left = 0, timer_done_t = 0;
 // Idle face
 static bool face_on = false;
 static uint32_t last_input = 0;
+// Browser auto Scroll (hong-custom): the PC agent says "the browser in front is on a listed site" in its
+// alive report (byte 2 = 'B', byte 3 = 1). The knob then switches to Scroll for a while and goes back after.
+static bool browser_match = false;          // last value from the agent (USB or BLE)
+static uint32_t browser_match_t = 0;        // when it was last heard
+static int browser_prev_mode = -1;          // mode before the automatic switch (never saved)
+static bool browser_prev_media = false;
+static bool browser_override = false;       // Scroll was chosen by the browser rule
+static bool browser_manual = false;         // the user picked a mode while on the site -> leave it alone until they leave
 static volatile bool face_wake_req = false;
 static uint32_t last_knob_t = 0;               // last detent (TAP_AFTER_KNOB_MS)
 
@@ -839,6 +847,8 @@ static const uint8_t BT_ZERO63[AGENT_REPORT_SIZE] = {};
 // passing millis() from the host task could be 1 ms ahead of the loop's millis(), the subtraction wrapped and
 // "agent gone" flickered (fixed in 1.2.4)
 static volatile uint32_t bt_agent_out_n = 0;
+static volatile bool bt_browser_flag = false;               // hong-custom: browser match over BLE
+static volatile uint32_t bt_browser_n = 0;
 // 1.3.0 settings Out (b0 2/3) over BLE: host copies the report here, loop takes it (a count, not a time stamp)
 static portMUX_TYPE bt_set_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t bt_set_buf[AGENT_REPORT_SIZE];
@@ -887,6 +897,11 @@ static int bt_gatt_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_c
       uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
       uint8_t b0 = 0;
       if (len >= 1) os_mbuf_copydata(ctxt->om, 0, 1, &b0);
+      if (b0 == SET_OUT_ALIVE && len >= 4) {                 // hong-custom: browser match flag in the alive report
+        uint8_t ab[4] = {};
+        os_mbuf_copydata(ctxt->om, 0, 4, ab);
+        if (ab[2] == BROWSER_TAG) { bt_browser_flag = ab[3] == 1; bt_browser_n = bt_browser_n + 1; }
+      }
       if (b0 == SET_OUT_READ || b0 == SET_OUT_WRITE) {        // settings: keep a copy, checked in loop (short reports = zero padded -> checksum fails)
         uint8_t tmp[AGENT_REPORT_SIZE] = {};
         os_mbuf_copydata(ctxt->om, 0, len < sizeof tmp ? len : sizeof tmp, tmp);
@@ -1835,8 +1850,13 @@ static bool tap_clears_alert() {
   return false;
 }
 
+static void browser_manual_mode() {           // a mode the user picked wins until the browser leaves the site
+  browser_override = false;
+  browser_prev_mode = -1;
+  browser_manual = true;
+}
 static void save_mode() {
-  prefs.putUChar("mode", (uint8_t)MODES[cur_mode].kind);   // the kind, not the list index (the list can change)
+  prefs.putUChar("mode", (uint8_t)MODES[browser_override && browser_prev_mode >= 0 ? browser_prev_mode : cur_mode].kind);   // the kind, not the list index (the list can change)
   prefs.putBool("axis_h", scroll_h);
 }
 
@@ -1855,6 +1875,7 @@ static void menu_close(bool apply) {
   if (menu_timer) { lv_timer_delete(menu_timer); menu_timer = NULL; }
   lv_obj_delete_async(menu);                 // may be called from the menu's own event
   menu = NULL;
+  if (apply) browser_manual_mode();
   if (apply && mode_order[menu_sel] != cur_mode) {
     cur_mode = mode_order[menu_sel];
     save_mode();
@@ -2209,6 +2230,7 @@ static void page_switch(bool second) {
   }
   if (k != MODE_SCROLL || menu || bt_ov) return;
   if (second == scroll_media) { haptic_fx(HAP_PAGE_SAME, true); return; }
+  browser_manual_mode();
   scroll_media = second;
   prefs.putBool("scr_media", scroll_media);
   apply_mode();
@@ -2248,6 +2270,7 @@ static void mode_jump(ModeKind to) {
   int i = mode_index(to);
   if (i < 0 || i == cur_mode) return;
   const char *from = MODES[cur_mode].name;
+  browser_manual_mode();
   cur_mode = i;
   save_mode();
   apply_mode();
@@ -2277,6 +2300,45 @@ static void scroll_axis_toggle() {
 static void dtap_timeout_cb(lv_timer_t *t) {
   dtap_timer = NULL;                           // repeat count 1 -> LVGL deletes it
   if (cur_kind() == MODE_SCROLL && dtap_mode == cur_mode) scroll_axis_toggle();   // dropped if mode / page changed meanwhile
+}
+
+// hong-custom: browser auto Scroll. Called from loop. Never while a list, pairing screen or the timer is busy,
+// and not within 350 ms of a hand input (no switch under a moving finger)
+static void browser_scroll_tick() {
+  const bool matched = browser_match && agent_alive() && millis() - browser_match_t < BROWSER_MATCH_MS;
+  if (!matched) browser_manual = false;
+  if (menu || bt_ov || timer_st != T_IDLE || millis() - last_input < 350) return;
+  const int scroll = mode_index(MODE_SCROLL);
+  if (browser_override && (!matched || scroll < 0)) {
+    const int previous = browser_prev_mode;
+    browser_override = false;
+    browser_prev_mode = -1;
+    if (previous >= 0 && mode_pos(previous) >= 0) {
+      cur_mode = previous;
+      scroll_media = browser_prev_media;
+    } else if (mode_pos(cur_mode) < 0) {
+      cur_mode = mode_order[0];
+    }
+    dtap_t = 0;
+    if (dtap_timer) { lv_timer_delete(dtap_timer); dtap_timer = NULL; }
+    apply_mode();
+    DLog.printf("[browser] back to %s\n", MODES[cur_mode].name);
+    return;
+  }
+  if (!matched || browser_override || browser_manual || scroll < 0) return;
+  ModeKind k = cur_kind();
+  if (k != MODE_PC_VOLUME && k != MODE_MEDIA && k != MODE_AGENT) return;   // Scroll already, or Timer / Toy / BT: leave alone
+  if (k == MODE_AGENT) agent_send(AGENT_EV_SWIPE_V, 1);   // close the PC menu before leaving Radial
+  browser_prev_mode = cur_mode;
+  browser_prev_media = scroll_media;
+  browser_override = true;
+  cur_mode = scroll;
+  scroll_media = false;
+  dtap_t = 0;
+  if (dtap_timer) { lv_timer_delete(dtap_timer); dtap_timer = NULL; }
+  apply_mode();
+  ring_flash(0);
+  DLog.println("[browser] automatic Scroll");
 }
 
 // Screen tap (SHORT_CLICKED - not sent after a long press). The haptic tick comes from touch_read_cb on landing
@@ -3101,7 +3163,9 @@ static bool settings_handle(const uint8_t *r, bool ble) {
   if (ch != col_h) { col_h = ch; prefs.putUInt("col_h", ch); writes++; }
   if (writes) {
     if (menu) menu_close(false);                    // the open list was built from the old order
+    if (browser_override && mode_pos(browser_prev_mode) < 0) browser_manual_mode();
     if (mode_pos(cur_mode) < 0) {                   // current mode hidden -> first visible
+      browser_manual_mode();
       cur_mode = mode_order[0];
       save_mode();
     }
@@ -3433,6 +3497,7 @@ void loop() {
       AgentHID.read(r, sizeof r);
       got_any = true;
       bool in_step = r[0] == SET_OUT_ALIVE;
+      if (in_step && r[2] == BROWSER_TAG) { browser_match = r[3] == 1; browser_match_t = millis(); }
       if (r[0] == SET_OUT_READ || r[0] == SET_OUT_WRITE) in_step = settings_handle(r, false);
       if (!in_step) {
         int dropped = 0;
@@ -3444,6 +3509,9 @@ void loop() {
     static uint32_t bt_out_seen = 0;            // Out over BLE means the same
     uint32_t bo = bt_agent_out_n;
     if (bo != bt_out_seen) { bt_out_seen = bo; agent_seen_t = millis(); }
+    static uint32_t bt_browser_seen = 0;
+    uint32_t bb = bt_browser_n;
+    if (bb != bt_browser_seen) { bt_browser_seen = bb; browser_match = bt_browser_flag; browser_match_t = millis(); }
     static uint32_t bt_set_seen = 0;            // 1.3.0 settings over BLE (copied by the host task)
     uint32_t bs = bt_set_n;
     if (bs != bt_set_seen) {
@@ -3461,6 +3529,7 @@ void loop() {
       DLog.printf("[agent] pc agent %s\n", alive ? "alive" : "gone");
     }
   }
+  browser_scroll_tick();                          // hong-custom
 
   // USB link state (grey labels while the PC is off / asleep)
   // This board does not sense VBUS: pulling the cable leaves "mounted" set and only a bus SUSPEND arrives,

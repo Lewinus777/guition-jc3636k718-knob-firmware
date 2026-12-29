@@ -141,6 +141,9 @@ static const int N_MODES = sizeof(MODES) / sizeof(MODES[0]);
 #define SET_MAGIC1          'S'
 #define SET_FMT_VER         1
 #define SET_OUT_ALIVE       1
+// hong-custom: alive report byte 2 = BROWSER_TAG, byte 3 = 1 while the browser in front is on a listed site
+#define BROWSER_TAG         0x42
+#define BROWSER_MATCH_MS    3000        // flag older than this = no match (agent sends it every second)
 #define SET_OUT_READ        2
 #define SET_OUT_WRITE       3
 #define SET_MAX_MODES       16
