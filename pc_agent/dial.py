@@ -19,6 +19,7 @@ from ctypes import wintypes as W
 import hid_log
 import menu
 import browser_scroll  # hong-custom
+import knob_menu      # hong-custom: menu on the knob screen
 import paths
 from overlay import user32
 
@@ -49,6 +50,7 @@ class Dial:
         self.events = queue.Queue()
         self._t_prev = None
         self.browser_scroll = browser_scroll.Monitor(paths.data(browser_scroll.CONFIG))
+        self.mirror = knob_menu.Mirror()
 
     def start(self):
         self.browser_scroll.start()
@@ -71,15 +73,23 @@ class Dial:
             last_seq = None
             last_beat = 0.0
             last_browser = None
+            self.mirror.reset()
             try:
                 while True:
                     now = time.monotonic()
                     browser = self.browser_scroll.active()
-                    if now - last_beat >= ALIVE_EVERY_S or browser != last_browser:  # 'agent alive' (fw 29v) + browser flag
+                    beat = now - last_beat >= ALIVE_EVERY_S
+                    if beat or browser != last_browser:  # 'agent alive' (fw 29v) + browser flag
                         last_beat = now
                         last_browser = browser
                         h.write(alive_report(browser))
-                    data = h.read(64, 250)
+                    # menu on the knob screen: set pieces when the set changes, a small state report per change.
+                    # Paced (6 reports, then 12 ms) so the knob's receive queue never overflows.
+                    for i, r in enumerate(self.mirror.pending(self.menu, heartbeat=beat)):
+                        if i and i % 6 == 0:
+                            time.sleep(0.012)
+                        h.write(r)
+                    data = h.read(64, 20 if self.mirror.enabled else 250)
                     if not data:
                         continue
                     ev = hid_log.parse(data)
@@ -92,6 +102,9 @@ class Dial:
                     if seq == last_seq:
                         continue
                     last_seq = seq
+                    if kind == knob_menu.EV_MENU_REQ:  # the knob wants the current set (and can show the menu)
+                        self.mirror.request()
+                        continue
                     self.events.put((kind, delta, time.perf_counter()))
                     user32.PostMessageW(self.hwnd, WM_APP_DIAL, 0, 0)
             except OSError as e:

@@ -49,7 +49,7 @@
  * Build: see README (Arduino IDE or arduino-cli, ESP32 core 3.3.x, LVGL 9.2.2 with lvgl_config/lv_conf.h)
  */
 
-#define FW_VERSION "1.4.2-h2"
+#define FW_VERSION "1.4.2-h3"
 #define KNOB_WIFI 0             // 1 = Wi-Fi (needs secrets.h): HTTP mode if HTTP_URL is set, now-playing source if NP_BASE_URL is set
 #define KNOB_NOW_PLAYING 0      // 1 = now-playing screen (album cover + title, Korean font). Source: KNOB_WIFI 1 + NP_BASE_URL
 
@@ -855,6 +855,8 @@ static const uint8_t BT_ZERO63[AGENT_REPORT_SIZE] = {};
 // passing millis() from the host task could be 1 ms ahead of the loop's millis(), the subtraction wrapped and
 // "agent gone" flickered (fixed in 1.2.4)
 static volatile uint32_t bt_agent_out_n = 0;
+static void km_ble_push(const uint8_t *r, uint16_t len);   // hong-custom (knob_menu.h)
+static void km_init();
 static volatile bool bt_browser_flag = false;               // hong-custom: browser match over BLE
 static volatile uint32_t bt_browser_n = 0;
 // 1.3.0 settings Out (b0 2/3) over BLE: host copies the report here, loop takes it (a count, not a time stamp)
@@ -909,6 +911,11 @@ static int bt_gatt_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_c
         uint8_t ab[4] = {};
         os_mbuf_copydata(ctxt->om, 0, 4, ab);
         if (ab[2] == BROWSER_TAG) { bt_browser_flag = ab[3] == 1; bt_browser_n = bt_browser_n + 1; }
+      }
+      if (b0 == SET_OUT_MENU) {                               // hong-custom: menu piece -> loop
+        uint8_t tmp[AGENT_REPORT_SIZE] = {};
+        os_mbuf_copydata(ctxt->om, 0, len < sizeof tmp ? len : sizeof tmp, tmp);
+        km_ble_push(tmp, sizeof tmp);
       }
       if (b0 == SET_OUT_READ || b0 == SET_OUT_WRITE) {        // settings: keep a copy, checked in loop (short reports = zero padded -> checksum fails)
         uint8_t tmp[AGENT_REPORT_SIZE] = {};
@@ -2223,6 +2230,8 @@ static void timer_loop() {                   // detect end, auto stop after TIME
   if (now - last >= 250 && cur_kind() == MODE_TIMER) { last = now; timer_show(); }
 }
 
+#include "knob_menu.h"                         // hong-custom: PC menu on the knob screen
+
 // ---------- Pages (swipe) ----------
 // From the LVGL gesture on the mode screen, or from touch_read_cb for a swipe over the face (via loop).
 // Scroll = scroll | media. Fixed direction: finger left = second page, right = first page.
@@ -2252,7 +2261,8 @@ static void page_switch(bool second) {
 // Other modes: nothing
 static void agent_vswipe(int8_t up) {
   if (menu || bt_ov) return;
-  if (MODES[cur_mode].kind != MODE_AGENT) {        // hong-custom: other modes - swipe up = next visible mode, down = previous
+  // hong-custom: other modes, or Radial while the mirrored PC menu is closed - swipe up = next visible mode, down = previous
+  if (MODES[cur_mode].kind != MODE_AGENT || km_menu_closed()) {
     int p = mode_pos(cur_mode);
     if (p < 0 || n_visible < 2) return;
     int np = (p + (up > 0 ? 1 : n_visible - 1)) % n_visible;
@@ -3232,7 +3242,7 @@ void setup() {
   Consumer.begin();
   Wheel.begin();
   // Out arrives as a byte queue (core USBHIDVendor::_onOutput, no report borders) -> room for 8 reports, read 63 at a time
-  AgentHID.setRxBufferSize(AGENT_REPORT_SIZE * 8);   // before begin() (begin only sets 256 when none is set)
+  AgentHID.setRxBufferSize(AGENT_REPORT_SIZE * 16);   // hong-custom: 16 (menu pieces come in bursts of 6)   // before begin() (begin only sets 256 when none is set)
   AgentHID.begin();
   USB.onEvent(usb_event_cb);
   Serial.enableReboot(false);                    // cdc_event_cb does the 1200 bps reboot
@@ -3281,6 +3291,7 @@ void setup() {
   if (drv_ok) haptic_apply();
 
   lcd_init();
+  km_init();                                     // hong-custom: knob menu buffers (PSRAM)
   lv_indev_t *tp = lv_indev_create();
   lv_indev_set_type(tp, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(tp, touch_read_cb);
@@ -3533,6 +3544,7 @@ void loop() {
       got_any = true;
       bool in_step = r[0] == SET_OUT_ALIVE;
       if (in_step && r[2] == BROWSER_TAG) { browser_match = r[3] == 1; browser_match_t = millis(); }
+      if (r[0] == SET_OUT_MENU) { km_rx(r); in_step = true; }
       if (r[0] == SET_OUT_READ || r[0] == SET_OUT_WRITE) in_step = settings_handle(r, false);
       if (!in_step) {
         int dropped = 0;
@@ -3598,6 +3610,7 @@ void loop() {
   timer_loop();
   face_tick();
   led_tick();
+  km_tick();                                     // hong-custom: PC menu on the knob screen
   lv_timer_handler();
   tr_run();                                      // hong-custom: pending mode animation
   delay(2);
