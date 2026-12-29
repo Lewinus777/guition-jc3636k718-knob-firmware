@@ -49,7 +49,7 @@
  * Build: see README (Arduino IDE or arduino-cli, ESP32 core 3.3.x, LVGL 9.2.2 with lvgl_config/lv_conf.h)
  */
 
-#define FW_VERSION "1.4.2-h1"
+#define FW_VERSION "1.4.2-h2"
 #define KNOB_WIFI 0             // 1 = Wi-Fi (needs secrets.h): HTTP mode if HTTP_URL is set, now-playing source if NP_BASE_URL is set
 #define KNOB_NOW_PLAYING 0      // 1 = now-playing screen (album cover + title, Korean font). Source: KNOB_WIFI 1 + NP_BASE_URL
 
@@ -390,7 +390,9 @@ static bool tap_during_knob(const char *what) {
 }
 
 // ---------- Display ----------
+#include "transition.h"                          // hong-custom: mode change animation
 static bool on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *e, void *ctx) {
+  tr_done_n = tr_done_n + 1;
   lv_display_flush_ready((lv_display_t *)ctx);
   return false;
 }
@@ -440,7 +442,10 @@ static void shot_take() {
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
   if (shot_on) shot_copy(a, px);
+  tr_shadow_copy(a, px);                                   // hong-custom: keep what the panel shows
+  if (tr_hold) { lv_display_flush_ready(d); return; }      // animation pending: the panel waits
   lv_draw_sw_rgb565_swap(px, lv_area_get_size(a));          // panel wants big-endian RGB565
+  tr_issued_n++;
   esp_lcd_panel_draw_bitmap(panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
 }
 
@@ -489,6 +494,9 @@ static void lcd_init() {
               (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL),
               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
   lv_display_set_buffers(disp, b1, b2, buf_px * 2, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  tr_buf[0] = (uint16_t *)b1;                    // hong-custom: borrowed while an animation runs (TR_STRIP = 24 rows)
+  tr_buf[1] = (uint16_t *)b2;
+  tr_init();
   lv_display_set_flush_cb(disp, flush_cb);
   lv_display_add_event_cb(disp, rounder_cb, LV_EVENT_INVALIDATE_AREA, NULL);
 
@@ -1877,6 +1885,7 @@ static void menu_close(bool apply) {
   menu = NULL;
   if (apply) browser_manual_mode();
   if (apply && mode_order[menu_sel] != cur_mode) {
+    tr_begin(menu_sel >= mode_pos(cur_mode) ? 1 : -1);
     cur_mode = mode_order[menu_sel];
     save_mode();
   }
@@ -2242,7 +2251,21 @@ static void page_switch(bool second) {
 // Vertical swipe: Radial only, sent to the agent as an event - the agent decides what it means (back / close).
 // Other modes: nothing
 static void agent_vswipe(int8_t up) {
-  if (MODES[cur_mode].kind != MODE_AGENT || menu || bt_ov) return;
+  if (menu || bt_ov) return;
+  if (MODES[cur_mode].kind != MODE_AGENT) {        // hong-custom: other modes - swipe up = next visible mode, down = previous
+    int p = mode_pos(cur_mode);
+    if (p < 0 || n_visible < 2) return;
+    int np = (p + (up > 0 ? 1 : n_visible - 1)) % n_visible;
+    browser_manual_mode();
+    tr_begin(up > 0 ? 1 : -1);
+    cur_mode = mode_order[np];
+    save_mode();
+    apply_mode();
+    ring_flash(0);
+    haptic_fx(HAP_PAGE, true);
+    DLog.printf("[mode] swipe -> %s\n", MODES[cur_mode].name);
+    return;
+  }
   bool ok = agent_send(AGENT_EV_SWIPE_V, up);
   ring_flash(0);
   haptic_fx(HAP_PAGE, true);
@@ -2271,6 +2294,7 @@ static void mode_jump(ModeKind to) {
   if (i < 0 || i == cur_mode) return;
   const char *from = MODES[cur_mode].name;
   browser_manual_mode();
+  tr_begin(to == MODE_AGENT ? 1 : -1);
   cur_mode = i;
   save_mode();
   apply_mode();
@@ -2321,6 +2345,7 @@ static void browser_scroll_tick() {
     }
     dtap_t = 0;
     if (dtap_timer) { lv_timer_delete(dtap_timer); dtap_timer = NULL; }
+    tr_begin(-1);
     apply_mode();
     DLog.printf("[browser] back to %s\n", MODES[cur_mode].name);
     return;
@@ -2329,6 +2354,7 @@ static void browser_scroll_tick() {
   ModeKind k = cur_kind();
   if (k != MODE_PC_VOLUME && k != MODE_MEDIA && k != MODE_AGENT) return;   // Scroll already, or Timer / Toy / BT: leave alone
   if (k == MODE_AGENT) agent_send(AGENT_EV_SWIPE_V, 1);   // close the PC menu before leaving Radial
+  tr_begin(1);
   browser_prev_mode = cur_mode;
   browser_prev_media = scroll_media;
   browser_override = true;
@@ -3099,6 +3125,8 @@ static void settings_load() {
   rev_h = prefs.getBool("rev_h", false);
   col_v = prefs.getUInt("col_v", RING_SCROLL_V_FLASH) & 0xFFFFFF;
   col_h = prefs.getUInt("col_h", RING_SCROLL_H_FLASH) & 0xFFFFFF;
+  tr_effect = prefs.getUChar("anim", TR_ROTATE);
+  if (tr_effect != TR_OFF && tr_effect != TR_ZOOM) tr_effect = TR_ROTATE;
   if (mode_pos(cur_mode) < 0) cur_mode = mode_order[0];   // remembered mode was hidden
   settings_log("load");
 }
@@ -3115,6 +3143,8 @@ static void settings_reply(uint8_t result, bool ble) {
   r[SET_OFF_NALL] = N_MODES;
   for (int i = 0; i < N_MODES; i++) r[SET_OFF_ALL + i] = MODES[i].kind;
   strncpy((char *)r + SET_OFF_FW, FW_VERSION, SET_FW_LEN);
+  r[SET_OFF_ANIM_TAG] = SET_ANIM_TAG;               // hong-custom: animation setting (0 off, 2 rotate, 5 zoom)
+  r[SET_OFF_ANIM] = tr_effect;
   r[SET_OFF_SUM] = set_sum(r);
   bool ok = ble ? bt_notify(bt_h_agent, bt_v_agent, r, sizeof r) : (usb_live() && AgentHID.write(r, sizeof r) == sizeof r);
   if (ok) agent_seq++;
@@ -3161,6 +3191,11 @@ static bool settings_handle(const uint8_t *r, bool ble) {
   if (nh != rev_h) { rev_h = nh; prefs.putBool("rev_h", nh); writes++; }
   if (cv != col_v) { col_v = cv; prefs.putUInt("col_v", cv); writes++; }
   if (ch != col_h) { col_h = ch; prefs.putUInt("col_h", ch); writes++; }
+  if (r[SET_OFF_ANIM_TAG] == SET_ANIM_TAG) {        // hong-custom: optional animation byte (old agents leave it 0)
+    uint8_t na = r[SET_OFF_ANIM];
+    if (na != TR_OFF && na != TR_ZOOM) na = TR_ROTATE;
+    if (na != tr_effect) { tr_effect = na; prefs.putUChar("anim", na); DLog.printf("[set] animation %u\n", na); }
+  }
   if (writes) {
     if (menu) menu_close(false);                    // the open list was built from the old order
     if (browser_override && mode_pos(browser_prev_mode) < 0) browser_manual_mode();
@@ -3564,5 +3599,6 @@ void loop() {
   face_tick();
   led_tick();
   lv_timer_handler();
+  tr_run();                                      // hong-custom: pending mode animation
   delay(2);
 }

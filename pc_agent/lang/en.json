@@ -161,6 +161,12 @@
     "browser_scroll.placeholder": "example.com\n*.example.org",
     "browser_scroll.privacy": "Kept on this PC only. Only a match yes/no goes to the knob, never the address. Needs knob firmware 1.4.2-h1 or later.",
     "browser_scroll.saved": "Saved. Takes effect right away.",
-    "browser_scroll.failed": "Could not read or save the domain list. Check the input."
+    "browser_scroll.failed": "Could not read or save the domain list. Check the input.",
+    "knob.animation": "Mode change animation",
+    "knob.anim_rotate": "Disc rotate",
+    "knob.anim_zoom": "Zoom (depth)",
+    "knob.anim_off": "Off (instant)",
+    "knob.anim_hint": "Kept on the knob. Plays when the mode changes: mode list, double tap, browser auto scroll, and up/down swipes outside Radial.",
+    "knob.anim_upgrade": "Animation choice needs knob firmware 1.4.2-h2 or later."
   }
 }

@@ -157,6 +157,9 @@ static const int N_MODES = sizeof(MODES) / sizeof(MODES[0]);
 #define SET_OFF_ALL         30
 #define SET_OFF_FW          (SET_OFF_ALL + SET_MAX_MODES)     // 46
 #define SET_FW_LEN          12
+#define SET_OFF_ANIM_TAG    58          // hong-custom (javara999 fork layout): 0x41 = byte 59 holds the animation
+#define SET_OFF_ANIM        59
+#define SET_ANIM_TAG        0x41
 #define SET_OFF_SUM         62
 #define SET_REV_V           1
 #define SET_REV_H           2

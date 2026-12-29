@@ -161,6 +161,12 @@
     "browser_scroll.placeholder": "example.com\n*.example.org",
     "browser_scroll.privacy": "PC 에만 저장합니다. 주소는 노브로 보내지 않고 '맞음/아님' 신호만 보냅니다. 노브 펌웨어 1.4.2-h1 이상 필요.",
     "browser_scroll.saved": "저장 완료. 바로 반영됩니다.",
-    "browser_scroll.failed": "주소 목록 읽기 또는 저장 실패. 입력을 확인하세요."
+    "browser_scroll.failed": "주소 목록 읽기 또는 저장 실패. 입력을 확인하세요.",
+    "knob.animation": "모드 전환 애니메이션",
+    "knob.anim_rotate": "원판 회전",
+    "knob.anim_zoom": "줌 (깊이)",
+    "knob.anim_off": "끄기 (즉시 전환)",
+    "knob.anim_hint": "노브에 저장됩니다. 모드 목록에서 고를 때, 두 번 탭, 브라우저 자동 전환, Radial 이 아닌 화면에서 위·아래 스와이프로 모드를 바꿀 때 나옵니다.",
+    "knob.anim_upgrade": "애니메이션 선택은 노브 펌웨어 1.4.2-h2 이상에서 됩니다."
   }
 }
