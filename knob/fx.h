@@ -17,6 +17,8 @@ static int16_t fx_xo[LCD_H];        // per row: outer half width of the ring (-1
 static int16_t fx_xi[LCD_H];        // per row: inner half width (-1 = the inner circle does not reach this row)
 static uint8_t fx_w[256];           // radial weight by distance (0 inside the ring)
 static bool fx_ok = false;
+enum { FX_EN_TURN = 1, FX_EN_RING = 2, FX_EN_MENU = 4 };
+static uint8_t fx_en = FX_EN_TURN | FX_EN_RING | FX_EN_MENU;   // setting (NVS "glow"), from the PC settings window
 
 // effect state (loop task only)
 static float fx_turn_amp = 0, fx_turn_pos = 0, fx_turn_vel = 0;   // turn glow
@@ -75,18 +77,18 @@ static void fx_palette(float t, float &r, float &g, float &b) {
 
 // public triggers
 static void fx_turn(int32_t steps) {
-  if (!fx_ok || !steps) return;
+  if (!fx_ok || !steps || !(fx_en & FX_EN_TURN)) return;
   float v = steps > 0 ? 1.0f : -1.0f;
   fx_turn_vel = v * 0.9f;                                             // revolutions per second
   fx_turn_amp = fx_turn_amp + 0.5f * (steps > 0 ? steps : -steps);
   if (fx_turn_amp > 1.0f) fx_turn_amp = 1.0f;
 }
 static void fx_ring(bool ok) {
-  if (!fx_ok) return;
+  if (!fx_ok || !(fx_en & FX_EN_RING)) return;
   fx_ring_t = millis() | 1;
   fx_ring_col = ok ? 0x28DC78 : 0xFF3428;
 }
-static void fx_menu(bool on) { fx_menu_on = on; }
+static void fx_menu(bool on) { fx_menu_on = on && (fx_en & FX_EN_MENU); }
 
 static bool fx_active() {
   return fx_ok && (fx_turn_amp > 0.01f || fx_ring_t || fx_menu_amp > 0.01f || fx_menu_on);

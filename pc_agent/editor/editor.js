@@ -477,7 +477,7 @@ function knobLock(locked) {
 function knobShow(r) {
   const rows = r.order.map((k) => ({ kind: k, on: true }));
   for (const k of r.all) if (!r.order.includes(k)) rows.push({ kind: k, on: false });
-  knob = { rows, bt: r.bt, names: r.names, anim: [0, 2, 5].includes(r.animation) };
+  knob = { rows, bt: r.bt, names: r.names, anim: [0, 2, 5].includes(r.animation), glow: Number.isInteger(r.glow) };
   $("knob-fw").textContent = T("knob.fw", { v: r.fw });
   $("knob-rev-v").checked = r.rev_v;
   $("knob-rev-h").checked = r.rev_h;
@@ -487,6 +487,12 @@ function knobShow(r) {
   $("knob-animation").value = knob.anim ? String(r.animation) : "2";
   $("knob-animation").disabled = !knob.anim;
   $("knob-animation-hint").textContent = T(knob.anim ? "knob.anim_hint" : "knob.anim_upgrade");
+  const g = knob.glow ? r.glow : 7;
+  [["knob-glow-turn", 1], ["knob-glow-ring", 2], ["knob-glow-menu", 4]].forEach(([id, bit]) => {
+    $(id).checked = (g & bit) !== 0;
+    $(id).disabled = !knob.glow;
+  });
+  $("knob-glow-hint").textContent = T(knob.glow ? "knob.glow_hint" : "knob.glow_upgrade");
   renderKnobModes();
 }
 function knobError(r) {
@@ -541,6 +547,7 @@ async function knobApply() {
     rev_v: $("knob-rev-v").checked, rev_h: $("knob-rev-h").checked,
     col_v: $("knob-col-v").value, col_h: $("knob-col-h").value,
     animation: knob.anim ? Number($("knob-animation").value) : null,
+    glow: knob.glow ? ($("knob-glow-turn").checked ? 1 : 0) | ($("knob-glow-ring").checked ? 2 : 0) | ($("knob-glow-menu").checked ? 4 : 0) : null,
   };
   knobLock(true);
   const r = await api.knob_write(s);
@@ -632,7 +639,7 @@ window.addEventListener("pywebviewready", async () => {
   $("knob-close").onclick = () => $("knob-dlg").close();
   $("knob-apply").onclick = knobApply;
   $("knob-colors").onclick = () => { $("knob-col-v").value = KNOB_DEFAULT.col_v; $("knob-col-h").value = KNOB_DEFAULT.col_h; knobDirty(); };
-  for (const id of ["knob-rev-v", "knob-rev-h", "knob-col-v", "knob-col-h", "knob-animation"]) $(id).addEventListener("input", knobDirty);
+  for (const id of ["knob-rev-v", "knob-rev-h", "knob-col-v", "knob-col-h", "knob-animation", "knob-glow-turn", "knob-glow-ring", "knob-glow-menu"]) $(id).addEventListener("input", knobDirty);
   $("btn-add-slot").onclick = addSlot;
   document.querySelector("[data-rec=hotkey]").onclick = (e) => toggleRec(e.currentTarget, $("g-hotkey"), true);
   document.addEventListener("keydown", (e) => {

@@ -167,6 +167,12 @@
     "knob.anim_zoom": "Zoom (depth)",
     "knob.anim_off": "Off (instant)",
     "knob.anim_hint": "Kept on the knob. Plays when the mode changes: mode list, double tap, browser auto scroll, and up/down swipes outside Radial.",
-    "knob.anim_upgrade": "Animation choice needs knob firmware 1.4.2-h2 or later."
+    "knob.anim_upgrade": "Animation choice needs knob firmware 1.4.2-h2 or later.",
+    "knob.glow": "Rim glow",
+    "knob.glow_turn": "Light follows the turn",
+    "knob.glow_ring": "Run ring (green ok / red failed)",
+    "knob.glow_menu": "Glow while the menu is open",
+    "knob.glow_hint": "Kept on the knob. Off = that effect is not drawn.",
+    "knob.glow_upgrade": "Glow settings need knob firmware 1.4.2-h5 or later."
   }
 }
