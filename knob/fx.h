@@ -17,8 +17,8 @@ static int16_t fx_xo[LCD_H];        // per row: outer half width of the ring (-1
 static int16_t fx_xi[LCD_H];        // per row: inner half width (-1 = the inner circle does not reach this row)
 static uint8_t fx_w[256];           // radial weight by distance (0 inside the ring)
 static bool fx_ok = false;
-enum { FX_EN_TURN = 1, FX_EN_RING = 2, FX_EN_MENU = 4 };
-static uint8_t fx_en = FX_EN_TURN | FX_EN_RING | FX_EN_MENU;   // setting (NVS "glow"), from the PC settings window
+enum { FX_EN_TURN = 1, FX_EN_RING = 2, FX_EN_MENU = 4, FX_EN_FACE = 8 };
+static uint8_t fx_en = FX_EN_TURN | FX_EN_RING | FX_EN_MENU | FX_EN_FACE;   // setting (NVS "glow"), from the PC settings window
 
 // effect state (loop task only)
 static float fx_turn_amp = 0, fx_turn_pos = 0, fx_turn_vel = 0;   // turn glow
@@ -26,6 +26,9 @@ static uint32_t fx_ring_t = 0;      // run ring start
 static uint32_t fx_ring_col = 0;
 static float fx_menu_amp = 0;       // menu glow (eases in/out)
 static bool fx_menu_on = false;
+static float fx_face_amp = 0;       // idle face (cat): slow breathing glow
+static bool fx_face_on = false;
+#define FX_FACE_FRAME_MS 70         // the breathing glow needs fewer frames (less CPU while idle)
 static uint32_t fx_last_t = 0;
 static bool fx_was_active = false;
 static float fx_phase = 0;
@@ -89,9 +92,10 @@ static void fx_ring(bool ok) {
   fx_ring_col = ok ? 0x28DC78 : 0xFF3428;
 }
 static void fx_menu(bool on) { fx_menu_on = on && (fx_en & FX_EN_MENU); }
+static void fx_face(bool on) { fx_face_on = on && (fx_en & FX_EN_FACE); }
 
 static bool fx_active() {
-  return fx_ok && (fx_turn_amp > 0.01f || fx_ring_t || fx_menu_amp > 0.01f || fx_menu_on);
+  return fx_ok && (fx_turn_amp > 0.01f || fx_ring_t || fx_menu_amp > 0.01f || fx_menu_on || fx_face_on || fx_face_amp > 0.01f);
 }
 
 // one frame of tables from the effect state
@@ -109,6 +113,11 @@ static void fx_prepare(uint32_t now) {
   float target = fx_menu_on ? 0.75f : 0;
   fx_menu_amp += (target - fx_menu_amp) * (1 - expf(-dt * 5.0f));
   if (!fx_menu_on && fx_menu_amp < 0.01f) fx_menu_amp = 0;
+  // face glow: fades in over ~1.5 s, then breathes (period 5 s)
+  float ftarget = fx_face_on ? 1.0f : 0;
+  fx_face_amp += (ftarget - fx_face_amp) * (1 - expf(-dt * (fx_face_on ? 1.5f : 6.0f)));
+  if (!fx_face_on && fx_face_amp < 0.01f) fx_face_amp = 0;
+  float breath = fx_face_amp * (0.50f + 0.30f * sinf(now * 0.0012566f));   // 2*pi/5000
   // run ring: rises 80 ms, holds, fades by 650 ms
   float ring = 0;
   if (fx_ring_t) {
@@ -136,6 +145,13 @@ static void fx_prepare(uint32_t now) {
       float d2 = ang - (p + 0.5f - floorf(p + 0.5f)); d2 -= roundf(d2);
       float k = fx_menu_amp * (0.30f + 0.9f * (expf(-d1 * d1 / 0.02f) + 0.7f * expf(-d2 * d2 / 0.02f)));
       fx_palette(ang + fx_phase, pr, pg, pb);
+      r += pr * k; g += pg * k; b += pb * k;
+    }
+    if (fx_face_amp > 0) {                             // one wide lobe drifting slowly around + a soft full ring
+      float p = fx_phase * 0.6f;
+      float d = ang - (p - floorf(p)); d -= roundf(d);
+      float k = breath * (0.55f + 0.8f * expf(-d * d / 0.05f));
+      fx_palette(ang * 0.7f + fx_phase * 0.5f, pr, pg, pb);
       r += pr * k; g += pg * k; b += pb * k;
     }
     if (ring > 0) { r += rr * ring; g += rg * ring; b += rb * ring; }
@@ -204,7 +220,8 @@ static void fx_tick(bool screen_on) {
   bool act = screen_on && fx_active();
   uint32_t now = millis();
   if (!act && !fx_was_active) return;
-  if (act && now - fx_last_t < FX_FRAME_MS) return;
+  bool only_face = fx_face_amp > 0.01f && fx_turn_amp <= 0.01f && !fx_ring_t && fx_menu_amp <= 0.01f && !fx_menu_on;
+  if (act && now - fx_last_t < (only_face ? FX_FACE_FRAME_MS : FX_FRAME_MS)) return;
   if (act) fx_prepare(now);
   else fx_lit = false;                               // last frame: clean rim from tr_shadow
   // LVGL's transfers must be finished before its buffers are borrowed

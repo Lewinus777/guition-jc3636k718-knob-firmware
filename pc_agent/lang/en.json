@@ -173,6 +173,7 @@
     "knob.glow_ring": "Run ring (green ok / red failed)",
     "knob.glow_menu": "Glow while the menu is open",
     "knob.glow_hint": "Kept on the knob. Off = that effect is not drawn.",
-    "knob.glow_upgrade": "Glow settings need knob firmware 1.4.2-h5 or later."
+    "knob.glow_upgrade": "Glow settings need knob firmware 1.4.2-h5 or later (idle cat glow: h6).",
+    "knob.glow_face": "Glow around the idle cat"
   }
 }

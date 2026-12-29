@@ -80,7 +80,7 @@ def _rgb(c):
 
 # hong-custom (knob fw 1.4.2-h2+): optional animation byte, javara999 fork layout. Older knobs leave 58 at 0.
 SET_ANIM_TAG, SET_OFF_ANIM_TAG, SET_OFF_ANIM = 0x41, 58, 59
-SET_ANIM_TAG2 = 0x42  # h5: byte 59 = animation | glow bits << 4 (1 turn, 2 run ring, 4 menu)
+SET_ANIM_TAG2 = 0x42  # h5: byte 59 = animation | glow bits << 4 (1 turn, 2 run ring, 4 menu, 8 idle face)
 ANIMATIONS = (0, 2, 5)  # off, rotate, zoom
 
 
@@ -100,7 +100,7 @@ def settings_out(cmd, order=None, rev_v=False, rev_h=False, col_v=0, col_h=0, an
                 raise ValueError("animation")
             r[SET_OFF_ANIM_TAG], r[SET_OFF_ANIM] = SET_ANIM_TAG, animation
             if glow is not None:
-                if not 0 <= glow <= 7:
+                if not 0 <= glow <= 15:
                     raise ValueError("glow")
                 r[SET_OFF_ANIM_TAG], r[SET_OFF_ANIM] = SET_ANIM_TAG2, animation | (glow << 4)
     r[62] = sum(r[:62]) & 0xFF
@@ -128,7 +128,7 @@ def parse_settings(data):
         "col_v": (d[23] << 16) | (d[24] << 8) | d[25],
         "col_h": (d[26] << 16) | (d[27] << 8) | d[28],
         "animation": (d[SET_OFF_ANIM] & 0x0F) if d[SET_OFF_ANIM_TAG] in (SET_ANIM_TAG, SET_ANIM_TAG2) else None,
-        "glow": (d[SET_OFF_ANIM] >> 4) & 7 if d[SET_OFF_ANIM_TAG] == SET_ANIM_TAG2 else None,
+        "glow": (d[SET_OFF_ANIM] >> 4) & 15 if d[SET_OFF_ANIM_TAG] == SET_ANIM_TAG2 else None,
         "fw": bytes(d[46:58]).split(b"\0")[0].decode("ascii", "replace"),
     }
 

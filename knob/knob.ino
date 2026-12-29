@@ -49,7 +49,7 @@
  * Build: see README (Arduino IDE or arduino-cli, ESP32 core 3.3.x, LVGL 9.2.2 with lvgl_config/lv_conf.h)
  */
 
-#define FW_VERSION "1.4.2-h5"
+#define FW_VERSION "1.4.2-h6"
 #define KNOB_WIFI 0             // 1 = Wi-Fi (needs secrets.h): HTTP mode if HTTP_URL is set, now-playing source if NP_BASE_URL is set
 #define KNOB_NOW_PLAYING 0      // 1 = now-playing screen (album cover + title, Korean font). Source: KNOB_WIFI 1 + NP_BASE_URL
 
@@ -2507,6 +2507,7 @@ static void face_init() {
 static void face_show(bool on) {
   if (!face_buf || on == face_on) return;
   face_on = on;
+  fx_face(on);                                   // hong-custom: breathing rim glow around the cat
   face_sig = 0;
   if (on) {
     if (menu) menu_close(false);
@@ -3140,7 +3141,7 @@ static void settings_load() {
   col_v = prefs.getUInt("col_v", RING_SCROLL_V_FLASH) & 0xFFFFFF;
   col_h = prefs.getUInt("col_h", RING_SCROLL_H_FLASH) & 0xFFFFFF;
   tr_effect = prefs.getUChar("anim", TR_ROTATE);
-  fx_en = prefs.getUChar("glow", FX_EN_TURN | FX_EN_RING | FX_EN_MENU) & 7;
+  fx_en = prefs.getUChar("glow", FX_EN_TURN | FX_EN_RING | FX_EN_MENU | FX_EN_FACE) & 15;
   if (tr_effect != TR_OFF && tr_effect != TR_ZOOM) tr_effect = TR_ROTATE;
   if (mode_pos(cur_mode) < 0) cur_mode = mode_order[0];   // remembered mode was hidden
   settings_log("load");
@@ -3209,12 +3210,13 @@ static bool settings_handle(const uint8_t *r, bool ble) {
   if (r[SET_OFF_ANIM_TAG] == SET_ANIM_TAG || r[SET_OFF_ANIM_TAG] == SET_ANIM_TAG2) {   // hong-custom: optional (old agents leave it 0)
     uint8_t na = r[SET_OFF_ANIM] & 0x0F;
     if (r[SET_OFF_ANIM_TAG] == SET_ANIM_TAG2) {
-      uint8_t ng = (r[SET_OFF_ANIM] >> 4) & 7;
+      uint8_t ng = (r[SET_OFF_ANIM] >> 4) & 15;
       if (ng != fx_en) {
         fx_en = ng;
         prefs.putUChar("glow", ng);
         if (!(ng & FX_EN_MENU)) fx_menu(false);
         else fx_menu(km_shown);
+        fx_face(face_on);
         DLog.printf("[set] glow %u\n", ng);
       }
     }
@@ -3629,6 +3631,6 @@ void loop() {
   km_tick();                                     // hong-custom: PC menu on the knob screen
   lv_timer_handler();
   tr_run();                                      // hong-custom: pending mode animation
-  fx_tick(!face_on);                             // hong-custom: rim glow frame
+  fx_tick(true);                                 // hong-custom: rim glow frame (the idle face has its own glow)
   delay(2);
 }
