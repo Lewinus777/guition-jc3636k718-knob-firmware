@@ -116,7 +116,7 @@ static void tr_strip(uint16_t *dst, int s, float e) {
     const float th = e * 3.14159265f;
     const bool second = th > 1.5707963f;
     const float a = second ? th - 3.14159265f : th;      // second half: the new page from -90 to 0
-    const float ca = cosf(a), sa = sinf(a) * tr_dir;
+    const float ca = cosf(a), sa = -sinf(a) * tr_dir;   // swipe up: the top edge tips toward you and over
     const uint16_t *P = second ? B : A;
     const uint32_t shade = (uint32_t)(32.0f * (0.35f + 0.65f * fabsf(ca)) + 0.5f);
     for (int r = 0; r < TR_STRIP; r++) {
