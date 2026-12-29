@@ -81,7 +81,7 @@ def _rgb(c):
 # hong-custom (knob fw 1.4.2-h2+): optional animation byte, javara999 fork layout. Older knobs leave 58 at 0.
 SET_ANIM_TAG, SET_OFF_ANIM_TAG, SET_OFF_ANIM = 0x41, 58, 59
 SET_ANIM_TAG2 = 0x42  # h5: byte 59 = animation | glow bits << 4 (1 turn, 2 run ring, 4 menu, 8 idle face)
-ANIMATIONS = (0, 2, 5)  # off, rotate, zoom
+ANIMATIONS = (0, 1, 2, 3, 5)  # off, slide, rotate, flip, zoom
 
 
 def settings_out(cmd, order=None, rev_v=False, rev_h=False, col_v=0, col_h=0, animation=None, glow=None):

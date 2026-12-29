@@ -11,7 +11,10 @@
 // The knob keeps counting (esp_timer); the animation blocks loop() for its length only (~0.4 s).
 #pragma once
 
-enum TrEffect : uint8_t { TR_OFF = 0, TR_ROTATE = 2, TR_ZOOM = 5 };   // same numbers as the javara999 fork's settings
+enum TrEffect : uint8_t { TR_OFF = 0, TR_SLIDE = 1, TR_ROTATE = 2, TR_FLIP = 3, TR_ZOOM = 5 };   // same numbers as the javara999 fork's settings
+#define TR_SLIDE_MS    320
+#define TR_FLIP_MS     440
+#define TR_FLIP_D      700.0f       // eye distance for the flip perspective (px)
 #define TR_ROTATE_MS   380
 #define TR_ZOOM_MS     420
 #define TR_ROTATE_DEG  50
@@ -95,7 +98,47 @@ static void tr_strip(uint16_t *dst, int s, float e) {
   const int y0 = s * TR_STRIP, x0 = tr_span[s][0], x1 = tr_span[s][1], w = x1 - x0 + 1;
   const int32_t c = LCD_W / 2;
   const uint16_t *A = tr_old, *B = tr_shadow;
-  if (tr_effect == TR_ZOOM) {
+  if (tr_effect == TR_SLIDE) {
+    // vertical slide: forward (+1) = the old page moves up, the new one comes from below; backward = the reverse
+    const int off = (int)lroundf(e * LCD_H);
+    for (int r = 0; r < TR_STRIP; r++) {
+      int y = y0 + r;
+      int sy = tr_dir > 0 ? y + off : y - off;           // row of the combined (old over new) strip
+      const uint16_t *src;
+      if (tr_dir > 0) src = sy < LCD_H ? A + sy * LCD_W : B + (sy - LCD_H) * LCD_W;
+      else            src = sy >= 0 ? A + sy * LCD_W : B + (sy + LCD_H) * LCD_W;
+      uint16_t *d = dst + r * w;
+      for (int x = 0; x < w; x++) { uint16_t p = src[x0 + x]; d[x] = (uint16_t)((p << 8) | (p >> 8)); }
+    }
+  } else if (tr_effect == TR_FLIP) {
+    // 3D flip about the horizontal axis: the old page turns away (0..90 deg), the new one turns in (90..0).
+    // Inverse perspective per screen row: page row v = ys*D / (D*cos - ys*sin), x scale s = D / (D + v*sin)
+    const float th = e * 3.14159265f;
+    const bool second = th > 1.5707963f;
+    const float a = second ? th - 3.14159265f : th;      // second half: the new page from -90 to 0
+    const float ca = cosf(a), sa = sinf(a) * tr_dir;
+    const uint16_t *P = second ? B : A;
+    const uint32_t shade = (uint32_t)(32.0f * (0.35f + 0.65f * fabsf(ca)) + 0.5f);
+    for (int r = 0; r < TR_STRIP; r++) {
+      uint16_t *d = dst + r * w;
+      float ys = (float)(y0 + r) - (LCD_H - 1) / 2.0f;
+      float den = TR_FLIP_D * ca - ys * sa;
+      float v = den > 1.0f ? ys * TR_FLIP_D / den : 1e9f;
+      if (fabsf(v) > LCD_H / 2.0f) { memset(d, 0, w * 2); continue; }   // outside the turned page
+      float s = TR_FLIP_D / (TR_FLIP_D + v * sa);
+      int sy = (int)lroundf(v + (LCD_H - 1) / 2.0f);
+      if (sy < 0) sy = 0;
+      if (sy >= LCD_H) sy = LCD_H - 1;
+      const uint16_t *row = P + sy * LCD_W;
+      int32_t step = (int32_t)(65536.0f / s);
+      int32_t u = (int32_t)(((x0 - (LCD_W - 1) / 2.0f) / s + (LCD_W - 1) / 2.0f) * 65536.0f);
+      for (int x = 0; x < w; x++, u += step) {
+        int32_t sx = (u + 0x8000) >> 16;
+        uint16_t p = ((uint32_t)sx < LCD_W) ? tr_dim(row[sx], shade) : 0;
+        d[x] = (uint16_t)((p << 8) | (p >> 8));
+      }
+    }
+  } else if (tr_effect == TR_ZOOM) {
     // outgoing page shrinks into the depth and fades out, incoming page comes forward from 70 % and fades in.
     // dir +1 = forward (in), -1 = backward (the reverse movement)
     float ko = tr_dir > 0 ? 1.0f - 0.45f * e : 1.0f + 0.45f * e;          // outgoing scale
@@ -150,7 +193,7 @@ static void tr_run() {
   // the incoming page: one full redraw, into tr_shadow only
   lv_obj_invalidate(lv_screen_active());
   lv_refr_now(disp);
-  const uint32_t dur = tr_effect == TR_ZOOM ? TR_ZOOM_MS : TR_ROTATE_MS;
+  const uint32_t dur = tr_effect == TR_ZOOM ? TR_ZOOM_MS : tr_effect == TR_SLIDE ? TR_SLIDE_MS : tr_effect == TR_FLIP ? TR_FLIP_MS : TR_ROTATE_MS;
   {                                                 // LVGL's last transfers must be done before its buffers are borrowed
     uint32_t w0 = millis();
     while ((int32_t)(tr_done_n - tr_issued_n) < 0 && millis() - w0 < 200) taskYIELD();
@@ -185,6 +228,7 @@ static void tr_run() {
   uint32_t ms = millis() - t0;
   tr_stat_frames = frames;
   tr_stat_ms = ms;
-  DLog.printf("[anim] %s %d: %lu frames in %lu ms (%.1f fps)\n", tr_effect == TR_ZOOM ? "zoom" : "rotate", tr_dir,
+  static const char *names[] = {"off", "slide", "rotate", "flip", "?", "zoom"};
+  DLog.printf("[anim] %s %d: %lu frames in %lu ms (%.1f fps)\n", names[tr_effect <= 5 ? tr_effect : 4], tr_dir,
               (unsigned long)frames, (unsigned long)ms, ms ? frames * 1000.0f / ms : 0.0f);
 }

@@ -49,7 +49,7 @@
  * Build: see README (Arduino IDE or arduino-cli, ESP32 core 3.3.x, LVGL 9.2.2 with lvgl_config/lv_conf.h)
  */
 
-#define FW_VERSION "1.4.2-h7"
+#define FW_VERSION "1.4.2-h8"
 #define KNOB_WIFI 0             // 1 = Wi-Fi (needs secrets.h): HTTP mode if HTTP_URL is set, now-playing source if NP_BASE_URL is set
 #define KNOB_NOW_PLAYING 0      // 1 = now-playing screen (album cover + title, Korean font). Source: KNOB_WIFI 1 + NP_BASE_URL
 
@@ -3142,7 +3142,7 @@ static void settings_load() {
   col_h = prefs.getUInt("col_h", RING_SCROLL_H_FLASH) & 0xFFFFFF;
   tr_effect = prefs.getUChar("anim", TR_ROTATE);
   fx_en = prefs.getUChar("glow", FX_EN_TURN | FX_EN_RING | FX_EN_MENU | FX_EN_FACE) & 15;
-  if (tr_effect != TR_OFF && tr_effect != TR_ZOOM) tr_effect = TR_ROTATE;
+  if (tr_effect != TR_OFF && tr_effect != TR_ZOOM && tr_effect != TR_SLIDE && tr_effect != TR_FLIP) tr_effect = TR_ROTATE;
   if (mode_pos(cur_mode) < 0) cur_mode = mode_order[0];   // remembered mode was hidden
   settings_log("load");
 }
@@ -3220,7 +3220,7 @@ static bool settings_handle(const uint8_t *r, bool ble) {
         DLog.printf("[set] glow %u\n", ng);
       }
     }
-    if (na != TR_OFF && na != TR_ZOOM) na = TR_ROTATE;
+    if (na != TR_OFF && na != TR_ZOOM && na != TR_SLIDE && na != TR_FLIP) na = TR_ROTATE;
     if (na != tr_effect) { tr_effect = na; prefs.putUChar("anim", na); DLog.printf("[set] animation %u\n", na); }
   }
   if (writes) {
