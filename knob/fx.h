@@ -136,7 +136,7 @@ static void fx_prepare(uint32_t now) {
       d -= roundf(d);                                  // -0.5..0.5
       float lobe = expf(-d * d / (2 * 0.07f * 0.07f));
       float k = fx_turn_amp * (0.15f + 1.6f * lobe);
-      fx_palette(ang * 0.5f + fx_turn_pos * 0.5f + fx_phase, pr, pg, pb);
+      fx_palette(ang + fx_turn_pos * 0.5f + fx_phase, pr, pg, pb);
       r += pr * k; g += pg * k; b += pb * k;
     }
     if (fx_menu_amp > 0) {                             // two soft lobes circling slowly
@@ -151,7 +151,7 @@ static void fx_prepare(uint32_t now) {
       float p = fx_phase * 0.6f;
       float d = ang - (p - floorf(p)); d -= roundf(d);
       float k = breath * (0.55f + 0.8f * expf(-d * d / 0.05f));
-      fx_palette(ang * 0.7f + fx_phase * 0.5f, pr, pg, pb);
+      fx_palette(ang + fx_phase * 0.5f, pr, pg, pb);   // whole turns of ang only: no seam at 3 o'clock
       r += pr * k; g += pg * k; b += pb * k;
     }
     if (ring > 0) { r += rr * ring; g += rg * ring; b += rb * ring; }
