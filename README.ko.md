@@ -2,6 +2,9 @@
 
 [English](README.md) | **한국어**
 
+> **포크 안내:** `hong-custom` 개인 빌드(1.4.2-h10)입니다. 노브 화면 래디얼 메뉴, 모드 전환 애니메이션, 테두리 글로우,
+> 브라우저 자동 스크롤, 스크롤 대상 고정. 자세한 내용은 [HONG-CUSTOM.md](HONG-CUSTOM.md).
+
 <p align="center"><img src="docs/banner/banner.png" width="100%" alt="Guition JC3636K718 데스크 다이얼 펌웨어와 PC agent 원형 메뉴"></p>
 
 **Guition JC3636K718**(1.8인치 원형 360×360 LCD, 노브, 터치, 진동, 하단 LED 링, 배터리)용 Arduino 펌웨어입니다.

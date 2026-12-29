@@ -9,6 +9,16 @@ and were never published. Their changes are included in the next published versi
 
 ---
 
+## 1.4.2-h10 (hong-custom fork) — 2026-12-30
+
+Personal build on top of 1.4.2: browser auto Scroll (idea from javara999's fork, USB + BLE), mode change
+animations (rotate, zoom, slide, 3D flip), the PC radial menu on the knob screen, rim glow effects, pinned scroll
+target. Details and the deviations from the safety rules: [HONG-CUSTOM.md](HONG-CUSTOM.md).
+
+한국어 요약: 개인 빌드. 브라우저 자동 스크롤, 모드 전환 애니메이션 4종, 노브 화면에 PC 메뉴, 테두리 글로우, 스크롤 대상 고정.
+
+---
+
 ## 1.4.2 — 2026-12-18
 
 ### Firmware

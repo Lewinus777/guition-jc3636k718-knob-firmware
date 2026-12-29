@@ -2,6 +2,9 @@
 
 **English** | [한국어](README.ko.md)
 
+> **Fork note:** this is the `hong-custom` personal build (1.4.2-h10): knob-screen radial menu, mode animations,
+> rim glow, browser auto Scroll, pinned scroll target. See [HONG-CUSTOM.md](HONG-CUSTOM.md).
+
 <p align="center"><img src="docs/banner/banner.png" width="100%" alt="Guition JC3636K718 desk knob firmware with the PC agent radial menu"></p>
 
 Arduino firmware for the **Guition JC3636K718** (1.8" round 360×360 LCD, rotary knob, touch, haptics,
