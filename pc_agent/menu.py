@@ -89,6 +89,7 @@ class Menu:
         self.adj_acc = 0     # steps not sent yet: + = cw, - = ccw
         self.adj_flash = 0
         self.ev_t = None     # dial event receive time (DESK_AGENT_TIMING)
+        self.run_n, self.run_fail = 0, False  # hong-custom: knob shows a green / red ring per run
         # installed only while a short-lived menu is open
         self.hook = mouse_hook.WheelHook(ov.hwnd, WM_APP_REDRAW, lambda: self.open)
 
@@ -349,6 +350,7 @@ class Menu:
         if actions.modifiers_held():
             if time.monotonic() > deadline:
                 print("[t0] modifiers still held -- not sent:", keys)
+                self.run_n, self.run_fail = self.run_n + 1, True
                 self.pending = None
                 user32.KillTimer(self.ov.hwnd, T_SEND)
             return
@@ -356,8 +358,10 @@ class Menu:
         user32.KillTimer(self.ov.hwnd, T_SEND)
         try:
             actions.send(keys, hold_s, gap_s)
+            self.run_n, self.run_fail = self.run_n + 1, False
         except OSError as e:
             print("[t0] send failed:", e)
+            self.run_n, self.run_fail = self.run_n + 1, True
 
     # ---- adjust mode ----
     def enter_adjust(self, slot):

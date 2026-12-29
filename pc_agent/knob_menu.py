@@ -11,7 +11,8 @@ Out report b0 = 7 (menu channel), b1 = kind, b2 = set id:
   2 slot:   b3 index, b4 flags (1 = adjust slot, 2 = has icon), b5.. label (UTF-8, 56 bytes)
   5 hint:   b3 index, b4.. key hint (UTF-8, 58 bytes; arrows as LVGL symbols)
   3 icon:   b3 index, b4 piece 0..4, b5.. 52 bytes of a 32x32 2-bit-per-pixel alpha map (row-major, MSB first)
-  4 state:  b3 0 closed / 1 menu / 2 adjust, b4 selected index, b5 bit0 pinned, bit1 turned cw, bit2 turned ccw
+  4 state:  b3 0 closed / 1 menu / 2 adjust, b4 selected index, b5 bit0 pinned, bit1 turned cw, bit2 turned ccw,
+            b6 run counter (+1 per slot run), b7 0 = keys sent / 1 = failed (knob: green / red ring)
 The knob asks for the set with event kind 9 (it also tells this agent that the knob understands b0 = 7).
 """
 import zlib
@@ -110,9 +111,9 @@ def set_reports(set_name, slots):
     return sid, out
 
 
-def state_report(sid, state, sel, pinned=False, flash=0):
+def state_report(sid, state, sel, pinned=False, flash=0, run_n=0, run_fail=False):
     bits = (1 if pinned else 0) | (2 if flash > 0 else 0) | (4 if flash < 0 else 0)
-    return _report([OUT_MENU, K_STATE, sid, state, sel & 0xFF, bits])
+    return _report([OUT_MENU, K_STATE, sid, state, sel & 0xFF, bits, run_n & 0xFF, 1 if run_fail else 0])
 
 
 class Mirror:
@@ -152,12 +153,13 @@ class Mirror:
             out += reps
             self.sent_sid = sid
             self.want_set = False
+        run = (getattr(m, "run_n", 0), getattr(m, "run_fail", False))
         if not m.open:
-            st = (sid, 0, 0, False, 0)
+            st = (sid, 0, 0, False, 0) + run
         elif m.adjust is not None:
-            st = (sid, 2, m.sel, m.pinned, m.adj_flash)
+            st = (sid, 2, m.sel, m.pinned, m.adj_flash) + run
         else:
-            st = (sid, 1, m.sel, m.pinned, 0)
+            st = (sid, 1, m.sel, m.pinned, 0) + run
         if out or heartbeat or st != self.last_state:
             out.append(state_report(*st))
             self.last_state = st

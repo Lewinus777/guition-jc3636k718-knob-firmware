@@ -49,7 +49,7 @@
  * Build: see README (Arduino IDE or arduino-cli, ESP32 core 3.3.x, LVGL 9.2.2 with lvgl_config/lv_conf.h)
  */
 
-#define FW_VERSION "1.4.2-h3"
+#define FW_VERSION "1.4.2-h4"
 #define KNOB_WIFI 0             // 1 = Wi-Fi (needs secrets.h): HTTP mode if HTTP_URL is set, now-playing source if NP_BASE_URL is set
 #define KNOB_NOW_PLAYING 0      // 1 = now-playing screen (album cover + title, Korean font). Source: KNOB_WIFI 1 + NP_BASE_URL
 
@@ -391,6 +391,7 @@ static bool tap_during_knob(const char *what) {
 
 // ---------- Display ----------
 #include "transition.h"                          // hong-custom: mode change animation
+#include "fx.h"                                  // hong-custom: rim glow effects
 static bool on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *e, void *ctx) {
   tr_done_n = tr_done_n + 1;
   lv_display_flush_ready((lv_display_t *)ctx);
@@ -444,6 +445,7 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
   if (shot_on) shot_copy(a, px);
   tr_shadow_copy(a, px);                                   // hong-custom: keep what the panel shows
   if (tr_hold) { lv_display_flush_ready(d); return; }      // animation pending: the panel waits
+  fx_post(a, px);                                          // hong-custom: rim glow over LVGL's area
   lv_draw_sw_rgb565_swap(px, lv_area_get_size(a));          // panel wants big-endian RGB565
   tr_issued_n++;
   esp_lcd_panel_draw_bitmap(panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
@@ -497,6 +499,7 @@ static void lcd_init() {
   tr_buf[0] = (uint16_t *)b1;                    // hong-custom: borrowed while an animation runs (TR_STRIP = 24 rows)
   tr_buf[1] = (uint16_t *)b2;
   tr_init();
+  fx_init();
   lv_display_set_flush_cb(disp, flush_cb);
   lv_display_add_event_cb(disp, rounder_cb, LV_EVENT_INVALIDATE_AREA, NULL);
 
@@ -2399,6 +2402,7 @@ static void tap_cb(lv_event_t *e) {
     }
     bool ok = agent_send(AGENT_EV_TAP, 0);
     DLog.printf("[agent] ev tap seq %u %s\n", agent_seq, ok ? "sent" : "no usb");
+    if (!ok || !agent_alive()) fx_ring(false);  // hong-custom: red ring - nobody on the PC side to run it
     // LED only, no ring flash: the ring fade redraws the screen for 450 ms, right when the second tap of a double
     // tap comes, and a short tap during the redraw was never seen (Radial -> Scroll failed about half the time)
     led_flash();
@@ -3376,6 +3380,7 @@ void loop() {
     cover_show(false);                         // on the cover, the turn acts at once
     last_input = millis();
     last_knob_t = last_input;
+    fx_turn(steps);                            // hong-custom: rim glow follows the turn
     int n = steps > 0 ? steps : -steps;
     if (n > 10) n = 10;                        // cap a burst at 10 detents
     int dir = steps > 0 ? 1 : -1;
@@ -3613,5 +3618,6 @@ void loop() {
   km_tick();                                     // hong-custom: PC menu on the knob screen
   lv_timer_handler();
   tr_run();                                      // hong-custom: pending mode animation
+  fx_tick(!face_on);                             // hong-custom: rim glow frame
   delay(2);
 }

@@ -33,6 +33,7 @@ struct KmSet {
 static KmSet *km = NULL;            // PSRAM
 static uint8_t km_st = 0, km_sel = 0, km_bits = 0, km_st_sid = 0;
 static uint32_t km_st_t = 0;
+static int16_t km_run_n = -1;       // agent's 'slot ran' counter (b6), -1 = not seen yet
 static bool km_dirty = true, km_set_dirty = true;
 static uint32_t km_req_t = 0;
 static uint8_t km_req_n = 0;        // requests without any answer (an older agent never answers: stop after a few)
@@ -106,6 +107,8 @@ static void km_rx(const uint8_t *r) {
     km_bits = r[5];
     km_st_t = millis();
     km_req_n = 0;
+    if (km_run_n >= 0 && r[6] != (uint8_t)km_run_n) fx_ring(r[7] == 0);   // b7 0 = ok -> green, else red
+    km_run_n = r[6];
     return;
   }
   if (sid != km->sid || !km->hdr || r[3] >= km->n) return;     // piece of another set: wait for its header
@@ -279,6 +282,7 @@ static void km_render() {
               km_st_sid == km->sid && km_complete();
   if (show != km_shown) {
     km_shown = show;
+    fx_menu(show);                    // soft rim glow while the menu is open
     km_hide(km_root, !show);
     if (show) lv_obj_move_foreground(km_root);
   }
